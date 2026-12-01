@@ -3,3 +3,4 @@ SHELL=/bin/sh
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 * * * * * apache /usr/bin/php /var/www/server-monitor/scripts/collect_metrics.php >> /var/log/server-monitor/collect.log 2>&1
 * * * * * apache sleep 30; /usr/bin/php /var/www/server-monitor/scripts/collect_metrics.php >> /var/log/server-monitor/collect.log 2>&1
+17 * * * * apache /usr/bin/php /var/www/server-monitor/scripts/prune_login_limits.php >> /var/log/server-monitor/collect.log 2>&1

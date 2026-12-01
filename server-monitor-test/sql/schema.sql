@@ -10,6 +10,14 @@ CREATE TABLE admins (
     UNIQUE KEY admins_username_unique (username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE login_limits (
+    address_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    window_start BIGINT UNSIGNED NOT NULL,
+    attempts INT UNSIGNED NOT NULL,
+    PRIMARY KEY (address_hash),
+    KEY login_limits_window_start_idx (window_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE server_metrics (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     sampled_at DATETIME(6) NOT NULL,

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require dirname(__DIR__) . '/app/auth.php';
 require dirname(__DIR__) . '/app/db.php';
+require dirname(__DIR__) . '/app/login_limit.php';
 
 if (isset($_SESSION['admin_id'])) {
     header('Location: /dashboard.php', true, 303);
@@ -14,21 +15,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf()) {
         http_response_code(403);
         $error = '操作を確認できませんでした。ページを更新して再度お試しください。';
-    } elseif (!is_string($username) || !preg_match('/\A[a-zA-Z0-9_.-]{1,64}\z/', $username)
-        || !is_string($password) || strlen($password) < 1 || strlen($password) > 72) {
-        $error = 'IDまたはパスワードが正しくありません。';
     } else {
         try {
-            $statement = monitor_db()->prepare('SELECT id, password_hash FROM admins WHERE username = ?');
-            $statement->execute([$username]);
-            $admin = $statement->fetch();
-            if ($admin && password_verify($password, $admin['password_hash'])) {
-                session_regenerate_id(true);
-                $_SESSION = ['admin_id' => (int) $admin['id']];
-                header('Location: /dashboard.php', true, 303);
-                exit;
+            $path = '/var/www/private/config/database.php';
+            if (!is_readable($path)) { throw new RuntimeException('設定がありません。'); }
+            $config = require $path;
+            $security = is_array($config) ? ($config['security'] ?? []) : [];
+            $max = $security['login_attempts'] ?? 5;
+            $seconds = $security['login_window_seconds'] ?? 900;
+            if (!is_int($max) || !is_int($seconds)) { throw new RuntimeException('設定が不正です。'); }
+            $db = monitor_db();
+            $key = login_address_key($_SERVER['REMOTE_ADDR'] ?? null);
+            $allowed = claim_login_attempt($db, $key, $max, $seconds);
+            $validInput = is_string($username) && preg_match('/\A[a-zA-Z0-9_.-]{1,64}\z/', $username)
+                && is_string($password) && strlen($password) >= 1 && strlen($password) <= 72;
+            if (!$allowed) {
+                http_response_code(429);
+                $error = 'ログイン試行が多すぎます。しばらくしてから再度お試しください。';
+            } elseif (!$validInput) {
+                $error = 'IDまたはパスワードが正しくありません。';
+            } else {
+                $statement = $db->prepare('SELECT id, password_hash FROM admins WHERE username = ?');
+                $statement->execute([$username]);
+                $admin = $statement->fetch();
+                $dummyHash = '$2y$10$EZqI991SwOgAybZrt8AB..NqFyEZMRjwhFvEh7kz9WKCqYmgE2h7u';
+                $verified = password_verify($password, $admin ? $admin['password_hash'] : $dummyHash);
+                if (!$admin || !$verified) {
+                    $error = 'IDまたはパスワードが正しくありません。';
+                } else {
+                    clear_login_attempts($db, $key);
+                    if (!session_regenerate_id(true)) { throw new RuntimeException('セッション更新に失敗しました。'); }
+                    $_SESSION = ['admin_id' => (int) $admin['id']];
+                    header('Location: /dashboard.php', true, 303);
+                    exit;
+                }
             }
-            $error = 'IDまたはパスワードが正しくありません。';
         } catch (Throwable $e) {
             http_response_code(503);
             $error = '現在ログインできません。管理者にお問い合わせください。';

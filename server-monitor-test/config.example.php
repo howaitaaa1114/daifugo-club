@@ -20,6 +20,10 @@ return [
         'critical_percent' => 90,
         'stale_after_seconds' => 75,
     ],
+    'security' => [
+        'login_attempts' => 5,
+        'login_window_seconds' => 900,
+    ],
     'paths' => [
         'runtime_dir' => '/var/lib/server-monitor',
         'log_dir' => '/var/log/server-monitor',

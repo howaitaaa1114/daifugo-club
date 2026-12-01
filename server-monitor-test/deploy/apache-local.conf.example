@@ -1,0 +1,18 @@
+# 仮想マシン内だけでのテスト用。インターネットやLANには公開しない。
+# RHEL/AlmaLinuxのhttpdとphp-fpmの標準連携が有効であることを前提とする。
+Listen 127.0.0.1:8081
+<VirtualHost 127.0.0.1:8081>
+    ServerName localhost
+    DocumentRoot /var/www/server-monitor/public
+    <Directory /var/www/server-monitor/public>
+        Options -Indexes -FollowSymLinks
+        AllowOverride None
+        Require local
+        DirectoryIndex index.php
+        <LimitExcept GET POST>
+            Require all denied
+        </LimitExcept>
+    </Directory>
+    ErrorLog /var/log/httpd/server-monitor-error.log
+    CustomLog /var/log/httpd/server-monitor-access.log combined
+</VirtualHost>

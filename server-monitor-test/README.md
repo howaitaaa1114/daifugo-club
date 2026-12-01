@@ -3,8 +3,8 @@
 AlmaLinux 上の仮想マシンで動作確認する管理者専用のサーバー監視サイトです。
 大富豪アプリやゲームプラットフォームとは連携しません。
 
-現在は **STEP 8（Ajaxによる自動更新）まで** です。ログイン試行の回数制限は未実装のため、インターネットに公開せず、
-信頼できる仮想マシン内でのみ検証してください。
+現在は **STEP 9（セキュリティ対策・Apache設定例）まで** です。仮想マシンでの実際の
+動作確認はまだできていません。インターネットに公開せず、信頼できる仮想マシン内で検証してください。
 
 ## 作成済みファイル
 
@@ -33,6 +33,10 @@ AlmaLinux 上の仮想マシンで動作確認する管理者専用のサーバ�
 | `tests/history.php` | 履歴期間と無効な指定のテスト |
 | `public/api/metrics.php` | 認証済みユーザー向けの最新値・サービス状態取得API |
 | `public/assets/dashboard.js` | 画面を再読み込みせず最新値を更新 |
+| `app/login_limit.php` | DBを用いた接続元ごとのログイン試行制限 |
+| `sql/002_login_limits.sql` | 既存DBに制限用テーブルを追加するSQL |
+| `scripts/prune_login_limits.php` | 期限を過ぎた制限記録を整理 |
+| `deploy/apache-local.conf.example` | 仮想マシン内限定のApache設定例 |
 | `.gitignore` | ローカル設定や実行時データの誤登録を防ぐ設定 |
 | `README.md` | 構成と動作確認方法 |
 
@@ -55,7 +59,8 @@ DBの接続情報を含む実際の設定は公開領域の外、例えば
 ## DB設計
 
 `admins.username` はASCIIの大文字小文字を区別する一意の管理者IDです。対応する
-`password_hash` には後のSTEPで `password_hash()` の結果を保存します。
+`password_hash` には `password_hash()` の結果を保存します。`login_limits` は接続元単位の
+試行回数を保持します。IPアドレスはハッシュで保存しますが、匿名化を保証するものではありません。
 
 `server_metrics` は有効な監視結果を1行ずつ追加し、`sampled_at` にUTCで記録します。
 容量はバイト、使用率は0〜100のパーセントです。メモリ使用量は `MemTotal -
@@ -157,7 +162,7 @@ sudo -u apache php -S 127.0.0.1:8080 -t public
 
 ログイン成功時はセッションIDを再生成し、ログアウトはCSRFトークン付きPOSTのみを
 受け付けます。HTTPSではセッションCookieにSecure属性が付きます。Apache/PHP-FPM、
-HTTPS、SELinux、ログイン試行の制限などは後のSTEPで設定・検証します。
+HTTPSとSELinuxはSTEP 9も参照してください。
 
 ## STEP 4：監視情報の取得確認
 
@@ -283,3 +288,74 @@ APIは保存されたデータを読み取るだけで、新たな監視収集�
 4. 通信断・セッション終了時、古い表示を最新と誤認しないよう警告が表示されることを確認する。
 
 使用するVMでの動作確認が必要です。Apache停止時は画面自体を取得できなくなります。
+
+## STEP 9：セキュリティとApacheの仮想マシン用設定
+
+### 既存DBへの追加
+
+すでにSTEP 1〜8の古い `schema.sql` を実行したDBには、管理者権限で次のSQLを**一度だけ**
+実行してください。既存の `admins`・`server_metrics` は削除しません。まだDBを作っていない
+場合は、最新の `schema.sql` に含まれているため、この追加SQLを実行する必要はありません。
+すでに `login_limits` が存在する場合は、上書きせず `SHOW CREATE TABLE login_limits;` で
+構造を確認してください。
+
+```bash
+mysql -u root -p server_monitor < sql/002_login_limits.sql
+```
+
+`server_monitor_app` にSTEP 2のSELECT・INSERT・UPDATE・DELETE権限が必要です。
+テーブル追加前やDB停止時、ログインは安全側に失敗します。`config.example.php` の
+`security` で試行回数と制限秒数を調整できます。既存の設定ファイルに `security` が
+ない場合は、5回・900秒を使います。CSRFが正しいPOSTのログイン試行を接続元IPごとに
+制限し、成功時にそのIPの記録を消します。上限に達すると期間満了まで429を返します。
+IP単位の制限なので同じ回線の利用者には共有され、分散攻撃を完全に防ぐものではありません。
+`X-Forwarded-For` 等は信用しないため、リバースプロキシを使う場合は接続元を正しく扱う
+信頼境界の設定が別途必要です。`deploy/cron.example` は1時間ごとに24時間を超えた
+古い制限記録を最大1000件ずつ削除します。既にcronを設定している場合は、既存ファイルを
+確認し、この行を追加してください。
+
+### ApacheのVM内限定設定
+
+以下は `/var/www/server-monitor` に本プロジェクトを置いた場合の例です。`8081` が空いている
+ことと既存のApache設定を確認してください。`Listen 127.0.0.1:8081` と `Require local` により
+この例はVM内からのみ接続でき、LANには公開されません。PHP-FPMの実行ユーザーが `apache`
+であるか確認し、DB設定ファイルとサービス状態ファイルを必要な範囲で読めるようにします。
+
+```bash
+sudo dnf install httpd php-fpm php-mysqlnd
+sudo systemctl enable --now php-fpm
+sudo install -o root -g root -m 644 deploy/apache-local.conf.example /etc/httpd/conf.d/server-monitor.conf
+sudo apachectl configtest
+sudo systemctl enable --now httpd
+```
+
+すでにhttpdが動いている場合、`configtest` が成功してから `sudo systemctl reload httpd`
+を行います。VM内ブラウザーで `http://127.0.0.1:8081/` を開いてください。設定例の
+DocumentRootは `public/` のみで、`app/`、`scripts/`、DB設定を公開しません。PHPの公開エラー
+表示は無効にし、エラーログへのアクセスは管理者に限定してください。
+
+### SELinux・通信
+
+SELinuxを有効にしたまま `getenforce`、`ls -Z /var/www/private/config/database.php`、
+`ls -Z /var/lib/server-monitor/services.json`、監査ログを確認してください。ファイルのUnix権限が
+正しくてもSELinuxで拒否されることがあります。必要なラベルやDB接続の許可は環境に合わせて
+設定し、`httpd_can_network_connect_db` の変更も影響範囲を確認してから行ってください。
+Apacheが8081で起動できない場合も、ポートの使用状況とSELinuxの `http_port_t` 設定を確認し、
+必要に応じて管理者がポリシーを調整してください。`apachectl configtest` の成功だけでは
+SELinuxによる起動・アクセス拒否がないことまでは確認できません。
+この設定例はHTTPであり、VM外や本番への公開には使えません。本番移行時は有効なHTTPS、
+管理者アクセスの制限、バックアップ、ログの保護・ローテーションを別途整えてください。
+HTTPS終端のないHTTPではSecure Cookieは付かず、パスワードが暗号化されません。
+
+### 確認
+
+```bash
+php tests/login_limit.php
+sudo apachectl configtest
+```
+
+仮想マシン上で誤ったパスワードを5回入力すると、次の試行が制限されます。制限中は正しい
+パスワードでも待機が必要です。同一IPで他の利用者も影響を受けるため、テスト環境でのみ
+実行してください。15分後に再試行できます。ログアウト後の画面・APIへの未認証アクセス、
+CSRFなしのログアウトが拒否されることも確認します。Apache・MySQL・SELinuxと複数プロセスでの
+制限動作はSTEP 10で実環境を使って確認します。
