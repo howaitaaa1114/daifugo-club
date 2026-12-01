@@ -31,4 +31,11 @@ $cards = [
 <section class="services-panel"><h2>サービスの状態</h2><?php if (is_stale($serviceTime, $data['stale_after'])): ?><p class="alert">サービス状態が未取得か古くなっています。</p><?php endif; ?><div class="service-grid">
 <?php foreach (['apache' => 'Apache', 'mysql' => 'MySQL'] as $key => $name): $status = $data['services']['services'][$key]['status'] ?? 'error'; ?><div class="service-row"><span><?= escape_html($name) ?></span><strong class="service-status <?= escape_html($status) ?>"><?= escape_html($labels[$status] ?? '取得失敗') ?></strong></div><?php endforeach; ?></div>
 <p class="muted">サービス確認時刻：<?= $serviceTime ? escape_html((new DateTimeImmutable($serviceTime))->setTimezone(new DateTimeZone('Asia/Tokyo'))->format('Y/m/d H:i:s')) . '（日本時間）' : '未取得' ?></p></section>
-<p class="muted">監視データ取得時刻：<?= $metricTime ? escape_html((new DateTimeImmutable($metricTime))->setTimezone(new DateTimeZone('Asia/Tokyo'))->format('Y/m/d H:i:s')) . '（日本時間）' : '未取得' ?></p><p class="muted">このSTEPでは自動更新はまだありません。最新状態はページを再読み込みして確認してください。</p></main></body></html>
+<p class="muted">監視データ取得時刻：<?= $metricTime ? escape_html((new DateTimeImmutable($metricTime))->setTimezone(new DateTimeZone('Asia/Tokyo'))->format('Y/m/d H:i:s')) . '（日本時間）' : '未取得' ?></p>
+<section class="history-panel" aria-labelledby="history-title"><div class="history-heading"><div><h2 id="history-title">使用率の推移</h2><p class="muted">各期間の平均値を表示します。時刻は日本時間です。</p></div><label for="history-period">表示期間 <select id="history-period"><option value="1h">直近1時間</option><option value="24h">直近24時間</option><option value="7d">直近7日間</option></select></label></div>
+<p id="history-message" class="muted" role="status">履歴を読み込んでいます。</p><div class="history-grid">
+<article class="chart-card"><h3>CPU使用率</h3><canvas id="chart-cpu" aria-label="CPU使用率の履歴グラフ" role="img"></canvas></article>
+<article class="chart-card"><h3>メモリ使用率</h3><canvas id="chart-memory" aria-label="メモリ使用率の履歴グラフ" role="img"></canvas></article>
+<article class="chart-card"><h3>ディスク使用率</h3><canvas id="chart-disk" aria-label="ディスク使用率の履歴グラフ" role="img"></canvas></article>
+</div><noscript>グラフを表示するにはJavaScriptを有効にしてください。</noscript></section>
+<p class="muted">最新状態はページを再読み込みして確認してください。自動更新は次のSTEPで追加します。</p><script src="/assets/history.js" defer></script></main></body></html>
