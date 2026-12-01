@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 // 本番の値はWeb公開領域の外に保存し、秘密情報をGitに含めない。
-// このひな形はSTEP 2以降で使用する予定です。
+// コピー先: /var/www/private/config/database.php
 return [
     'database' => [
         'host' => '127.0.0.1',
