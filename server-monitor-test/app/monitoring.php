@@ -113,7 +113,7 @@ function read_service(string $unit): array
     return ['unit' => $unit, 'status' => $status, 'active_state' => $match[1]];
 }
 
-function collect_resource_snapshot(array $monitor): array
+function collect_resource_snapshot(array $monitor, ?array $services = null): array
 {
     $path = $monitor['disk_path'] ?? null;
     $apache = $monitor['apache_service'] ?? null;
@@ -123,5 +123,5 @@ function collect_resource_snapshot(array $monitor): array
     }
     return ['sampled_at' => gmdate('c'), 'cpu_percent' => read_cpu_percent(),
         'memory' => read_memory(), 'disk' => read_disk($path),
-        'services' => ['apache' => read_service($apache), 'mysql' => read_service($mysql)]];
+        'services' => $services ?? ['apache' => read_service($apache), 'mysql' => read_service($mysql)]];
 }

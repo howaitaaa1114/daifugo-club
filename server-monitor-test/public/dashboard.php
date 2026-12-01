@@ -2,6 +2,33 @@
 declare(strict_types=1);
 require dirname(__DIR__) . '/app/auth.php';
 require_login();
+require dirname(__DIR__) . '/app/dashboard.php';
+$data = dashboard_data();
+$metrics = $data['metrics'];
+$metricTime = $metrics ? $metrics['sampled_at'] . ' UTC' : null;
+$serviceTime = $data['services']['sampled_at'] ?? null;
+$labels = ['running' => '稼働中', 'stopped' => '停止中', 'unknown' => '状態を確認中', 'error' => '取得失敗'];
+$cards = [
+    ['title' => 'CPU', 'percent' => $metrics['cpu_percent'] ?? null, 'details' => []],
+    ['title' => 'メモリ', 'percent' => $metrics['memory_percent'] ?? null,
+     'details' => ['使用量' => $metrics['memory_used_bytes'] ?? null, '総量' => $metrics['memory_total_bytes'] ?? null, '利用可能' => $metrics['memory_available_bytes'] ?? null]],
+    ['title' => 'ディスク', 'percent' => $metrics['disk_percent'] ?? null,
+     'details' => ['使用量' => $metrics['disk_used_bytes'] ?? null, '総容量' => $metrics['disk_total_bytes'] ?? null, '空き容量' => $metrics['disk_free_bytes'] ?? null]],
+];
 ?><!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ダッシュボード | SERVER MONITOR</title><link rel="stylesheet" href="/assets/style.css"></head>
-<body><main class="panel"><p class="eyebrow">SERVER MONITOR</p><h1>管理者ページ</h1><p class="muted">ログインしました。監視機能は次のSTEP以降で追加します。</p><form action="/logout.php" method="post"><input type="hidden" name="csrf" value="<?= escape_html(csrf_token()) ?>"><button type="submit">ログアウト</button></form></main></body></html>
+<body class="dashboard-body"><main class="dashboard"><header class="dashboard-header"><div><p class="eyebrow">SERVER MONITOR</p><h1>監視ダッシュボード</h1><p class="muted">保存された最新の監視データを表示しています。</p></div><form action="/logout.php" method="post"><input type="hidden" name="csrf" value="<?= escape_html(csrf_token()) ?>"><button type="submit">ログアウト</button></form></header>
+<?php if ($data['database_error']): ?><p class="alert" role="status">データベースに接続できません。監視データを取得できない状態です。</p>
+<?php elseif (!$metrics): ?><p class="alert" role="status">監視データがありません。収集スクリプトの実行後に再読み込みしてください。</p>
+<?php elseif (is_stale($metricTime, $data['stale_after'])): ?><p class="alert" role="status">監視データが古くなっています。収集処理を確認してください。</p><?php endif; ?>
+<section aria-label="リソース使用状況" class="metric-grid">
+<?php foreach ($cards as $card): $value = $card['percent']; $level = metric_level($value, $data['warning'], $data['critical']); ?>
+<article class="metric-card <?= escape_html($level) ?>"><h2><?= escape_html($card['title']) ?></h2><p class="metric-value"><?= $level === 'unknown' ? '取得不可' : escape_html(number_format((float) $value, 1) . '%') ?></p>
+<?php if ($level !== 'unknown'): ?><progress max="100" value="<?= escape_html((string) $value) ?>" aria-label="<?= escape_html($card['title']) ?>使用率"></progress><p class="metric-label"><?= $level === 'critical' ? '危険：使用率が高くなっています' : ($level === 'warning' ? '注意：使用率が高くなっています' : '通常') ?></p><?php endif; ?>
+<?php if ($card['title'] === 'ディスク' && $metrics): ?><p class="muted">監視対象：<?= escape_html((string) $metrics['disk_mount']) ?></p><?php endif; ?>
+<?php if ($card['details']): ?><dl><?php foreach ($card['details'] as $name => $amount): ?><div><dt><?= escape_html($name) ?></dt><dd><?= escape_html(format_bytes($amount)) ?></dd></div><?php endforeach; ?></dl><?php endif; ?></article>
+<?php endforeach; ?></section>
+<section class="services-panel"><h2>サービスの状態</h2><?php if (is_stale($serviceTime, $data['stale_after'])): ?><p class="alert">サービス状態が未取得か古くなっています。</p><?php endif; ?><div class="service-grid">
+<?php foreach (['apache' => 'Apache', 'mysql' => 'MySQL'] as $key => $name): $status = $data['services']['services'][$key]['status'] ?? 'error'; ?><div class="service-row"><span><?= escape_html($name) ?></span><strong class="service-status <?= escape_html($status) ?>"><?= escape_html($labels[$status] ?? '取得失敗') ?></strong></div><?php endforeach; ?></div>
+<p class="muted">サービス確認時刻：<?= $serviceTime ? escape_html((new DateTimeImmutable($serviceTime))->setTimezone(new DateTimeZone('Asia/Tokyo'))->format('Y/m/d H:i:s')) . '（日本時間）' : '未取得' ?></p></section>
+<p class="muted">監視データ取得時刻：<?= $metricTime ? escape_html((new DateTimeImmutable($metricTime))->setTimezone(new DateTimeZone('Asia/Tokyo'))->format('Y/m/d H:i:s')) . '（日本時間）' : '未取得' ?></p><p class="muted">このSTEPでは自動更新はまだありません。最新状態はページを再読み込みして確認してください。</p></main></body></html>
