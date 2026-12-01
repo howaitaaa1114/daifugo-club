@@ -8,6 +8,8 @@
   ];
   let current = null;
   let sequence = 0;
+  let timer = null;
+  let stopped = false;
   const timeLabel = (seconds, period) => new Intl.DateTimeFormat('ja-JP', {
     timeZone: 'Asia/Tokyo', ...(period === '7d' ? { month: 'numeric', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' }),
   }).format(new Date(seconds * 1000));
@@ -46,13 +48,14 @@
   }
 
   function redraw() { for (const chart of charts) draw(chart, current); }
-  async function loadHistory() {
+  async function loadHistory(showLoading = true) {
+    clearTimeout(timer);
     const request = ++sequence;
-    current = null; redraw(); message.textContent = '履歴を読み込んでいます。';
+    if (showLoading) { current = null; redraw(); message.textContent = '履歴を読み込んでいます。'; }
     try {
       const response = await fetch(`/api/history.php?period=${encodeURIComponent(select.value)}`, { credentials: 'same-origin', cache: 'no-store' });
       if (request !== sequence) return;
-      if (response.status === 401) throw new Error('セッションが終了しました。ログインし直してください。');
+      if (response.status === 401) { stopped = true; throw new Error('セッションが終了しました。ログインし直してください。'); }
       if (!response.ok) throw new Error('履歴を取得できません。MySQLの状態を確認してください。');
       const data = await response.json();
       if (request !== sequence) return;
@@ -60,9 +63,11 @@
       message.textContent = data.points.length ? `集計間隔：${data.bucket_seconds}秒。記録がない時間は線をつなぎません。` : 'この期間の監視データはありません。';
     } catch (error) {
       if (request === sequence) message.textContent = error.message || '履歴を取得できません。';
+    } finally {
+      if (request === sequence && !stopped) timer = setTimeout(() => loadHistory(false), 30000);
     }
   }
-  select.addEventListener('change', loadHistory);
+  select.addEventListener('change', () => loadHistory());
   window.addEventListener('resize', redraw);
   loadHistory();
 })();

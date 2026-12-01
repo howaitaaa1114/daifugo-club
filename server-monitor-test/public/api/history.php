@@ -10,6 +10,7 @@ if (!isset($_SESSION['admin_id']) || !is_int($_SESSION['admin_id'])) {
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     http_response_code(405); header('Allow: GET'); echo '{"error":"Method not allowed"}'; exit;
 }
+session_write_close();
 require dirname(__DIR__, 2) . '/app/db.php';
 require dirname(__DIR__, 2) . '/app/history.php';
 $period = $_GET['period'] ?? '1h';
