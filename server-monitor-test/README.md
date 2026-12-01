@@ -3,8 +3,8 @@
 AlmaLinux 上の仮想マシンで動作確認する管理者専用のサーバー監視サイトです。
 大富豪アプリやゲームプラットフォームとは連携しません。
 
-現在は **STEP 4（監視情報の取得）まで** です。DBへの監視値保存、グラフ、cronによる
-収集などはまだ実装していません。ログイン試行の回数制限は未実装のため、インターネットに公開せず、
+現在は **STEP 5（監視値の収集・DB保存）まで** です。グラフや監視ダッシュボードは
+まだ実装していません。ログイン試行の回数制限は未実装のため、インターネットに公開せず、
 信頼できる仮想マシン内でのみ検証してください。
 
 ## 作成済みファイル
@@ -21,6 +21,10 @@ AlmaLinux 上の仮想マシンで動作確認する管理者専用のサーバ�
 | `app/monitoring.php` | LinuxのCPU・メモリ・ディスク・サービス情報の取得 |
 | `scripts/check_metrics.php` | 監視情報を表示するCLI。DBへの保存はしない |
 | `tests/monitoring.php` | CPUやメモリの計算・無効値の検査 |
+| `app/metrics_store.php` | 取得値の検証とMySQLへの保存 |
+| `scripts/collect_metrics.php` | 定期収集と重複起動の防止 |
+| `deploy/cron.example` | 30秒間隔で収集するcron設定例 |
+| `tests/metrics_store.php` | 保存処理と不正データの検査 |
 | `.gitignore` | ローカル設定や実行時データの誤登録を防ぐ設定 |
 | `README.md` | 構成と動作確認方法 |
 
@@ -172,4 +176,51 @@ CPUは `/proc/stat` を約0.25秒間隔で2回読み差分を算出します。�
 画面アクセスでは取得を行いません。このCLIは表示・診断用であり、DBへ保存しません。
 CPU・メモリ・ディスクの取得に失敗した場合は数値を出さず、終了コード1を返します。
 サービス取得に失敗した場合は該当サービスを `error` として表示し、終了コード1を返します。
-30秒ごとの保存とcron設定はSTEP 5で実装予定です。
+30秒ごとの保存は次のSTEP 5の手順を参照してください。
+
+## STEP 5：監視履歴の収集と保存
+
+STEP 2のDB・スキーマ・設定ファイルとSTEP 4の取得確認を終えてから実行します。
+例はプロジェクトを `/var/www/server-monitor` に配置し、PHP-FPMと収集を `apache`
+ユーザーで実行する場合です。実際のパス・ユーザーが違う場合は例を編集してください。
+設定の `runtime_dir` と `log_dir` の初期値も以下に合わせています。
+
+```bash
+cd /var/www/server-monitor
+sudo install -d -o apache -g apache -m 750 /var/lib/server-monitor /var/log/server-monitor
+php tests/monitoring.php
+php tests/metrics_store.php
+sudo -u apache php scripts/collect_metrics.php
+```
+
+`metrics_store.php` のテストはPHPの `pdo_sqlite` 拡張が必要です。これはテスト用で、
+実際の保存先はMySQLです。直接収集の成功後、MySQL管理者で次を確認します。
+
+```sql
+SELECT sampled_at, cpu_percent, memory_percent, disk_mount, disk_percent
+FROM server_metrics ORDER BY sampled_at DESC LIMIT 5;
+```
+
+実際の定期収集を有効にするには、`cronie` の導入とサービス稼働を確認し、
+`deploy/cron.example` の実行ユーザー、実行ファイルのパス、ログのパスを確認した上で、
+`/etc/cron.d/server-monitor` に配置します。既存ファイルがないことを確認してから
+`sudo install -o root -g root -m 644 deploy/cron.example /etc/cron.d/server-monitor` を実行します。
+
+```bash
+sudo dnf install cronie
+sudo systemctl enable --now crond
+sudo tail -f /var/log/server-monitor/collect.log
+```
+
+cronは毎分0秒と、30秒待った後に収集を起動します。排他ロックにより先行処理中は
+後続を見送ります。収集する各数値が不正な場合やMySQLに接続できない場合は履歴を
+追加せず、ログに失敗を記録します。MySQL停止中の履歴は保存できないため、その時間帯は
+グラフに欠損が生じます。ログは増え続けるため運用時はlogrotate等で管理してください。
+
+サービス状態は取得できますが、STEP 5ではDBや別ファイルへの保存・画面表示はまだ
+実装していません。サービス状態の取得に失敗したときは、数値が正常なら数値だけ保存し、
+ログに警告を残します。Apache停止中は画面にアクセスできず、MySQL停止中はDBへの保存に
+失敗します。サービス状態の独立した表示は後のSTEPで対応します。
+
+SELinuxが有効なVMで実行ユーザーの設定ファイル・runtime・ログへのアクセス権を確認し、
+拒否が出たら監査ログから必要な設定を調べてください。SELinuxを無効化する手順は不要です。

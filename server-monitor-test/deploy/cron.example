@@ -1,0 +1,5 @@
+# /etc/cron.d/server-monitor の例。プロジェクトの配置場所と実行ユーザーを確認してから使用する。
+SHELL=/bin/sh
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * apache /usr/bin/php /var/www/server-monitor/scripts/collect_metrics.php >> /var/log/server-monitor/collect.log 2>&1
+* * * * * apache sleep 30; /usr/bin/php /var/www/server-monitor/scripts/collect_metrics.php >> /var/log/server-monitor/collect.log 2>&1
